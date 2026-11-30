@@ -1,8 +1,10 @@
 @page "/modal/create-simulator"
 @using MauiSherpa.Core.Interfaces
+@using MauiSherpa.Core.Services
 @using MauiSherpa.Pages.Forms
 @inject HybridFormBridgeHolder BridgeHolder
 @inject ISimulatorService SimulatorService
+@inject IAlertService AlertService
 @implements IDisposable
 
 @if (bridge != null)
@@ -29,7 +31,7 @@
         <div class="sherpa-field">
             <label class="sherpa-field-label">Runtime</label>
             <SherpaSelect TValue="string"
-                          Value="@selectedRuntimeId"
+                          Value="@selectedRuntimeGroupKey"
                           ValueChanged="OnRuntimeChanged"
                           Options="RuntimeOptions"
                           Placeholder="Select runtime..."
@@ -44,10 +46,10 @@
                           Value="@selectedDeviceTypeId"
                           ValueChanged="OnDeviceTypeChanged"
                           Options="DeviceTypeOptions"
-                          Placeholder="@(selectedRuntimeId == null ? "Select runtime first..." : "Select device type...")"
+                          Placeholder="@(selectedRuntimeGroupKey == null ? "Select runtime first..." : "Select device type...")"
                           AriaLabel="Simulator device type"
                           Searchable="true"
-                          Disabled="@(selectedRuntimeId == null || filteredDeviceTypes.Count == 0)"
+                          Disabled="@(selectedRuntimeGroupKey == null || filteredDeviceTypes.Count == 0)"
                           Class="sherpa-select-full" />
         </div>
     </div>
@@ -56,20 +58,17 @@
 @code {
     private HybridFormBridge? bridge;
     private ISimulatorService? simulatorService;
-    private IReadOnlyList<SimulatorRuntime> availableRuntimes = [];
+    private IReadOnlyList<SimulatorRuntimeGroup> availableRuntimes = [];
     private IReadOnlyList<SimulatorDeviceType> allDeviceTypes = [];
     private IReadOnlyList<SimulatorDeviceType> filteredDeviceTypes = [];
     private string simulatorName = "My iPhone Simulator";
-    private string? selectedRuntimeId;
+    private string? selectedRuntimeGroupKey;
     private string? selectedDeviceTypeId;
 
     private IReadOnlyList<SherpaSelectOption<string>> RuntimeOptions =>
         availableRuntimes.Select(runtime => new SherpaSelectOption<string>(
-            runtime.Identifier,
+            runtime.Key,
             runtime.Name,
-            string.IsNullOrWhiteSpace(runtime.Platform)
-                ? runtime.Version
-                : $"{runtime.Platform} {runtime.Version}",
             Icon: "fa-brands fa-apple")).ToArray();
 
     private IReadOnlyList<SherpaSelectOption<string>> DeviceTypeOptions =>
@@ -81,8 +80,10 @@
 
     private bool CanSubmit =>
         !string.IsNullOrWhiteSpace(simulatorName) &&
-        selectedRuntimeId != null &&
-        selectedDeviceTypeId != null;
+        SelectedRuntimeGroup?.ResolveRuntime(selectedDeviceTypeId, allDeviceTypes) != null;
+
+    private SimulatorRuntimeGroup? SelectedRuntimeGroup =>
+        availableRuntimes.FirstOrDefault(runtime => runtime.Key == selectedRuntimeGroupKey);
 
     protected override void OnInitialized()
     {
@@ -92,22 +93,19 @@
 
         simulatorService = bridge.Parameters.GetValueOrDefault("SimulatorService") as ISimulatorService
             ?? SimulatorService;
-        availableRuntimes = GetParameterList<SimulatorRuntime>(bridge, "Runtimes")
-            .Where(runtime => runtime.IsAvailable)
-            .ToList();
+        availableRuntimes = SimulatorRuntimeGrouping.GroupAvailable(
+            GetParameterList<SimulatorRuntime>(bridge, "Runtimes"));
         allDeviceTypes = GetParameterList<SimulatorDeviceType>(bridge, "AllDeviceTypes");
 
         bridge.SubmitRequested += OnSubmitRequested;
 
         var newestIos = availableRuntimes
-            .Where(runtime =>
-                runtime.Platform?.Contains("iOS", StringComparison.OrdinalIgnoreCase) == true ||
-                runtime.Name.Contains("iOS", StringComparison.OrdinalIgnoreCase))
+            .Where(runtime => runtime.Platform == "iOS")
             .OrderByDescending(runtime => runtime.Version)
             .FirstOrDefault();
         var initialRuntime = newestIos ?? availableRuntimes.FirstOrDefault();
         if (initialRuntime != null)
-            SelectRuntime(initialRuntime.Identifier);
+            SelectRuntime(initialRuntime.Key);
         else
             UpdateValidity();
     }
@@ -125,13 +123,12 @@
 
     private void OnRuntimeChanged(string? value) => SelectRuntime(value);
 
-    private void SelectRuntime(string? runtimeId)
+    private void SelectRuntime(string? groupKey)
     {
-        selectedRuntimeId = runtimeId;
+        selectedRuntimeGroupKey = groupKey;
         selectedDeviceTypeId = null;
 
-        var runtime = availableRuntimes.FirstOrDefault(item => item.Identifier == runtimeId);
-        filteredDeviceTypes = runtime?.SupportedDeviceTypes?.ToList() ?? allDeviceTypes.ToList();
+        filteredDeviceTypes = SelectedRuntimeGroup?.GetDeviceTypes(allDeviceTypes) ?? [];
 
         var firstIphone = filteredDeviceTypes.FirstOrDefault(deviceType =>
             deviceType.Name.Contains("iPhone", StringComparison.OrdinalIgnoreCase));
@@ -159,11 +156,18 @@
         if (bridge == null || simulatorService == null)
             return;
 
-        var runtime = availableRuntimes.First(item => item.Identifier == selectedRuntimeId);
-        var deviceType = filteredDeviceTypes.First(item => item.Identifier == selectedDeviceTypeId);
+        var deviceTypeId = selectedDeviceTypeId;
+        var runtime = SelectedRuntimeGroup?.ResolveRuntime(deviceTypeId, allDeviceTypes);
+        if (runtime == null || deviceTypeId == null || string.IsNullOrWhiteSpace(simulatorName))
+        {
+            await AlertService.ShowAlertAsync("Cannot Create Simulator",
+                "Select a runtime and a supported device type before creating the simulator.", "OK");
+            return;
+        }
+
         var created = await simulatorService.CreateSimulatorAsync(
             simulatorName.Trim(),
-            deviceType.Identifier,
+            deviceTypeId,
             runtime.Identifier);
         bridge.Result = created;
     }
