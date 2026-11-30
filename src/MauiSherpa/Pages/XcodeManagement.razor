@@ -1,6 +1,7 @@
 @page "/xcode-management"
 @using System.ComponentModel
 @using MauiSherpa.Core.Interfaces
+@using MauiSherpa.Core.Services
 @using MauiSherpa.Core.ViewModels
 @using MauiSherpa.Pages.Forms
 @using MauiSherpa.Pages.Modals
@@ -349,7 +350,7 @@ else
                 <div class="runtime-results-summary">
                     @if (HasActiveRuntimeFilters)
                     {
-                        <span class="sherpa-filter-pill"><i class="fa-solid fa-filter fa-fw" aria-hidden="true"></i> @filteredRuntimeStorage.Count of @ViewModel.RuntimeStorage.Count</span>
+                        <span class="sherpa-filter-pill"><i class="fa-solid fa-filter fa-fw" aria-hidden="true"></i> @filteredRuntimeGroups.Count of @SimulatorRuntimeGrouping.GroupStorage(ViewModel.RuntimeStorage).Count groups</span>
                         <span>&bull;</span>
                     }
                     <span>@FormatBytes(filteredRuntimeStorageBytes) in view</span>
@@ -392,54 +393,80 @@ else
             else
             {
                 <div class="xcode-list sherpa-list">
-                    @foreach (var runtime in filteredRuntimeStorage)
+                    @foreach (var group in filteredRuntimeGroups)
                     {
-                        <div class="xcode-card sherpa-list-row">
-                            <div class="xcode-card-icon sherpa-icon-well sherpa-icon-well-apple">
-                                <i class="@GetRuntimeIcon(runtime.PlatformIdentifier)"></i>
-                                <span class="sherpa-brand-badge"><i class="fa-brands fa-apple"></i></span>
-                            </div>
-                            <div class="xcode-card-info sherpa-row-stack">
-                                <div class="xcode-card-title sherpa-row-title">
-                                    <span>@FormatRuntimeName(runtime)</span>
-                                    <span class="sherpa-badge @GetRuntimeStateBadgeClass(runtime.State)">@runtime.State</span>
-                                    @if (!runtime.Deletable)
+                        var expanded = runtimeGroupExpansion.GetValueOrDefault(group.Key, HasActiveRuntimeFilters);
+                        <div @key="group.Key">
+                            @if (group.Members.Count > 1)
+                            {
+                                <button type="button" class="sherpa-disclosure-head"
+                                        aria-expanded="@expanded.ToString().ToLowerInvariant()"
+                                        aria-controls="@($"runtime-group-{group.Key}")"
+                                        @onclick="() => runtimeGroupExpansion[group.Key] = !expanded">
+                                    <span class="sherpa-disclosure-lead">
+                                        <i class="fa-solid @(expanded ? "fa-chevron-down" : "fa-chevron-right") fa-fw" aria-hidden="true"></i>
+                                        <span>@group.Name</span>
+                                    </span>
+                                    <span class="sherpa-row-sub">
+                                        @group.Members.Count runtimes · @FormatRuntimeGroupSize(group)
+                                    </span>
+                                </button>
+                            }
+                            @if (group.Members.Count == 1 || expanded)
+                            {
+                                <div id="@($"runtime-group-{group.Key}")">
+                                    @foreach (var runtime in group.Members)
                                     {
-                                        <span class="sherpa-badge sherpa-badge-neutral">Protected</span>
+                                        <div class="xcode-card sherpa-list-row" @key="runtime.DeleteIdentifier">
+                                            <div class="xcode-card-icon sherpa-icon-well sherpa-icon-well-apple">
+                                                <i class="@GetRuntimeIcon(runtime.PlatformIdentifier) fa-fw" aria-hidden="true"></i>
+                                                <span class="sherpa-brand-badge"><i class="fa-brands fa-apple" aria-hidden="true"></i></span>
+                                            </div>
+                                            <div class="xcode-card-info sherpa-row-stack">
+                                                <div class="xcode-card-title sherpa-row-title">
+                                                    <span>@group.Name</span>
+                                                    <span class="sherpa-badge @GetRuntimeStateBadgeClass(runtime.State)">@runtime.State</span>
+                                                    @if (!runtime.Deletable)
+                                                    {
+                                                        <span class="sherpa-badge sherpa-badge-neutral">Protected</span>
+                                                    }
+                                                </div>
+                                                <div class="xcode-card-details sherpa-row-sub mono">
+                                                    <span>@runtime.Identifier</span>
+                                                    @if (!string.IsNullOrWhiteSpace(runtime.Build))
+                                                    {
+                                                        <span>· Build @runtime.Build</span>
+                                                    }
+                                                    @if (!string.IsNullOrWhiteSpace(runtime.PlatformIdentifier))
+                                                    {
+                                                        <span>· @FriendlyPlatform(runtime.PlatformIdentifier)</span>
+                                                    }
+                                                    @if (runtime.SizeBytes.HasValue)
+                                                    {
+                                                        <span>· @FormatBytes(runtime.SizeBytes.Value)</span>
+                                                    }
+                                                    @if (runtime.LastUsedAt.HasValue)
+                                                    {
+                                                        <span>· Last used @FormatLastUsed(runtime.LastUsedAt.Value)</span>
+                                                    }
+                                                    @if (!string.IsNullOrWhiteSpace(runtime.MountPath))
+                                                    {
+                                                        <span>· @runtime.MountPath</span>
+                                                    }
+                                                </div>
+                                            </div>
+                                            <div class="xcode-card-actions sherpa-row-actions">
+                                                @if (runtime.Deletable)
+                                                {
+                                                    <button data-screenshot-external class="btn btn-sm btn-icon btn-ghost-danger" @onclick="() => DeleteRuntime(runtime)" title="Delete runtime" aria-label="@($"Delete {group.Name} ({runtime.Build ?? runtime.DeleteIdentifier})")">
+                                                        <i class="fa-solid fa-trash-can fa-fw" aria-hidden="true"></i>
+                                                    </button>
+                                                }
+                                            </div>
+                                        </div>
                                     }
                                 </div>
-                                <div class="xcode-card-details sherpa-row-sub mono">
-                                    <span>@runtime.Identifier</span>
-                                    @if (!string.IsNullOrWhiteSpace(runtime.Build))
-                                    {
-                                        <span>· Build @runtime.Build</span>
-                                    }
-                                    @if (!string.IsNullOrWhiteSpace(runtime.PlatformIdentifier))
-                                    {
-                                        <span>· @FriendlyPlatform(runtime.PlatformIdentifier)</span>
-                                    }
-                                    @if (runtime.SizeBytes.HasValue)
-                                    {
-                                        <span>· @FormatBytes(runtime.SizeBytes.Value)</span>
-                                    }
-                                    @if (runtime.LastUsedAt.HasValue)
-                                    {
-                                        <span>· Last used @FormatLastUsed(runtime.LastUsedAt.Value)</span>
-                                    }
-                                    @if (!string.IsNullOrWhiteSpace(runtime.MountPath))
-                                    {
-                                        <span>· @runtime.MountPath</span>
-                                    }
-                                </div>
-                            </div>
-                            <div class="xcode-card-actions sherpa-row-actions">
-                                @if (runtime.Deletable)
-                                {
-                                    <button data-screenshot-external class="btn btn-sm btn-icon btn-ghost-danger" @onclick="() => DeleteRuntime(runtime)" title="Delete runtime" aria-label="@($"Delete {FormatRuntimeName(runtime)}")">
-                                        <i class="fa-solid fa-trash-can"></i>
-                                    </button>
-                                }
-                            </div>
+                            }
                         </div>
                     }
                 </div>
@@ -728,7 +755,7 @@ else
     [
         new("installed", "Installed", "fa-solid fa-hard-drive", ViewModel.InstalledXcodes.Count),
         new("available", "Available", "fa-solid fa-cloud-arrow-down", filteredReleases.Count),
-        new("runtimes", "Runtimes", "fa-solid fa-layer-group", hasLoadedRuntimeData ? filteredRuntimeStorage.Count : null)
+        new("runtimes", "Runtimes", "fa-solid fa-layer-group", hasLoadedRuntimeData ? filteredRuntimeGroups.Count : null)
     ];
 
     // Download/Install state
@@ -737,6 +764,17 @@ else
 
     // Runtime state
     private string? installingDownloadableRuntimeBuild;
+    private readonly Dictionary<string, bool> runtimeGroupExpansion = [];
+
+    private IReadOnlyList<SimulatorRuntimeStorageGroup> filteredRuntimeGroups =>
+        SimulatorRuntimeGrouping.GroupStorage(filteredRuntimeStorage);
+
+    private static string FormatRuntimeGroupSize(SimulatorRuntimeStorageGroup group) =>
+        group.HasUnknownSize
+            ? group.Members.All(runtime => !runtime.SizeBytes.HasValue)
+                ? "Size unknown"
+                : $"{FormatBytes(group.KnownSizeBytes)} known (some sizes unknown)"
+            : FormatBytes(group.KnownSizeBytes);
 
     private double downloadProgressPercent =>
         downloadProgress?.TotalBytes > 0
@@ -849,6 +887,8 @@ else
     {
         InvokeAsync(() =>
         {
+            if (searchQuery != text)
+                runtimeGroupExpansion.Clear();
             searchQuery = text;
             StateHasChanged();
         });
@@ -1103,7 +1143,7 @@ else
     {
         var confirmed = await AlertService.ShowConfirmAsync(
             "Delete Runtime",
-            $"Delete {FormatRuntimeName(runtime)}?\n\nThis will free {(runtime.SizeBytes.HasValue ? FormatBytes(runtime.SizeBytes.Value) : "some")} of disk space. This cannot be undone.",
+            $"Delete {FormatRuntimeName(runtime)}{(string.IsNullOrWhiteSpace(runtime.Build) ? "" : $" (Build {runtime.Build})")}?\n\nRuntime: {runtime.Identifier}\nDelete identifier: {runtime.DeleteIdentifier}\n\nThis will free {(runtime.SizeBytes.HasValue ? FormatBytes(runtime.SizeBytes.Value) : "some")} of disk space. This cannot be undone.",
             "Delete",
             "Cancel");
 
@@ -1254,19 +1294,8 @@ else
     private static bool IsModernDownloadableRuntime(DownloadableSimulatorRuntime runtime) =>
         runtime.ContentType is "cryptexDiskImage" or "patchableCryptexDiskImage";
 
-    private static string FormatRuntimeName(SimulatorRuntimeStorage runtime)
-    {
-        var parsed = ParseRuntimeLabel(runtime.Identifier);
-        if (!string.IsNullOrWhiteSpace(parsed))
-            return parsed;
-
-        if (!string.IsNullOrEmpty(runtime.PlatformIdentifier))
-        {
-            return FriendlyPlatform(runtime.PlatformIdentifier);
-        }
-
-        return $"Runtime {runtime.Identifier}";
-    }
+    private static string FormatRuntimeName(SimulatorRuntimeStorage runtime) =>
+        SimulatorRuntimeGrouping.GroupStorage([runtime])[0].Name;
 
     private static string FriendlyPlatform(string? platform) => platform switch
     {
@@ -1278,25 +1307,6 @@ else
         null or "" => "Unknown Platform",
         _ => platform
     };
-
-    private static string ParseRuntimeLabel(string identifier)
-    {
-        const string prefix = "com.apple.CoreSimulator.SimRuntime.";
-        if (string.IsNullOrWhiteSpace(identifier))
-            return string.Empty;
-
-        var trimmed = identifier.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-            ? identifier[prefix.Length..]
-            : identifier;
-
-        var firstDash = trimmed.IndexOf('-');
-        if (firstDash < 0)
-            return trimmed;
-
-        var family = trimmed[..firstDash];
-        var version = trimmed[(firstDash + 1)..].Replace('-', '.');
-        return $"{family} {version}";
-    }
 
     private static string FormatDownloadableRuntimeName(DownloadableSimulatorRuntime runtime)
     {

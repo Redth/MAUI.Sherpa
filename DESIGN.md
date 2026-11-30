@@ -164,6 +164,17 @@ Use translucent tinted fills (`--status-*-bg`), matching hairline borders (`--st
 
 ---
 
+### Simulator Runtime Groups
+
+Create Simulator presents one choice per OS/version and combines supported device
+types across available runtime variants. The selected device determines the
+physical runtime used for creation. Installed runtimes in Xcode Management use
+expandable OS/version groups for duplicates, with a member count and known storage
+summary. Expanded rows retain each runtime's build, status, storage details,
+protection, and individual delete action; single runtimes remain directly visible.
+Search exposes matching member details. The downloadable runtime catalog remains
+separate and unchanged.
+
 ## Typography
 
 Use each platform's native sans-serif family for all UI text and its native monospace family strictly for code, file paths, versions, serials, UDIDs, and terminal logs. Always apply `font-variant-numeric: tabular-nums` on version numbers, counts, dates, and sizes.
