@@ -1177,7 +1177,7 @@ public class AppleDownloadAuthService : IAppleDownloadAuthService
             }
             _logger.LogWarning("Apple download session check returned an unrecognized response");
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidDataException)
         {
             _logger.LogWarning($"Developer portal session check failed: {ex.Message}");
         }
