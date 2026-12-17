@@ -436,6 +436,42 @@ public class AppleDownloadAuthServiceTests
     }
 
     [Fact]
+    public async Task ValidateSessionAsync_WhenListDownloadsBodyIsGzippedWithoutHeader_VerifiesSession()
+    {
+        using var compressed = new MemoryStream();
+        using (var gzip = new System.IO.Compression.GZipStream(compressed, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+        {
+            gzip.Write(System.Text.Encoding.UTF8.GetBytes("""{"resultCode":0}"""));
+        }
+        var gzippedBody = compressed.ToArray();
+
+        var (service, storage, _) = CreateStoredSessionService(() =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(gzippedBody) });
+
+        var valid = await service.ValidateSessionAsync();
+
+        valid.Should().BeTrue();
+        service.IsAuthenticated.Should().BeTrue();
+        service.SessionValidationMessage.Should().BeNull();
+        storage.Should().ContainKey("apple_download_session");
+    }
+
+    [Fact]
+    public async Task ValidateSessionAsync_WhenGzipBodyIsCorrupt_PreservesLoginAndReportsUnverified()
+    {
+        byte[] corruptGzip = [0x1F, 0x8B, 0x08, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x03, 0xDE, 0xAD, 0xBE, 0xEF];
+        var (service, storage, _) = CreateStoredSessionService(() =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(corruptGzip) });
+
+        var valid = await service.ValidateSessionAsync();
+
+        valid.Should().BeFalse();
+        service.IsAuthenticated.Should().BeTrue();
+        storage.Should().ContainKey("apple_download_session");
+        service.SessionValidationMessage.Should().Contain("Could not verify");
+    }
+
+    [Fact]
     public async Task ValidateSessionAsync_AfterNetworkFailure_CanVerifyPreservedSessionOnRetry()
     {
         var fail = true;
