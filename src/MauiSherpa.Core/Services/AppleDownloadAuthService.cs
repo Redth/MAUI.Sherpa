@@ -84,11 +84,14 @@ public class AppleDownloadAuthService : IAppleDownloadAuthService
 
         // Use SocketsHttpHandler explicitly — the platform default (NSUrlSessionHandler
         // on macOS) gets a 403 from Apple's Olympus endpoint.
+        // Apple's developer services (e.g. listDownloads.action) return gzip bodies even
+        // without an Accept-Encoding request header, so decompression must be enabled.
         var handler = httpHandler ?? new SocketsHttpHandler
         {
             CookieContainer = _cookieContainer,
             AllowAutoRedirect = true,
-            UseCookies = true
+            UseCookies = true,
+            AutomaticDecompression = DecompressionMethods.All
         };
         _httpClient = new HttpClient(handler);
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(DefaultUserAgent);
@@ -1159,7 +1162,7 @@ public class AppleDownloadAuthService : IAppleDownloadAuthService
                     : null;
             }
 
-            var body = await listResponse.Content.ReadAsStringAsync(timeout.Token);
+            var body = await ReadPossiblyGzippedBodyAsync(listResponse, timeout.Token);
             using var doc = JsonDocument.Parse(body);
             if (doc.RootElement.ValueKind == JsonValueKind.Object
                 && doc.RootElement.TryGetProperty("resultCode", out var rcProp)
@@ -1180,6 +1183,21 @@ public class AppleDownloadAuthService : IAppleDownloadAuthService
         }
 
         return null;
+    }
+
+    // Apple's downloadws endpoint can return a gzip body without a Content-Encoding header,
+    // which bypasses the handler's automatic decompression.
+    internal static async Task<byte[]> ReadPossiblyGzippedBodyAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+        if (bytes.Length < 2 || bytes[0] != 0x1F || bytes[1] != 0x8B)
+            return bytes;
+
+        using var input = new MemoryStream(bytes);
+        using var gzip = new System.IO.Compression.GZipStream(input, System.IO.Compression.CompressionMode.Decompress);
+        using var output = new MemoryStream();
+        await gzip.CopyToAsync(output, ct);
+        return output.ToArray();
     }
 
     private async Task PersistSessionAsync(AppleAuthSession session)
